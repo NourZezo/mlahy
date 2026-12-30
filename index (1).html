@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ملاهي النقاط</title>
+<style>
+body{margin:0 auto;max-width:460px;padding:14px;background:#0d2038;color:#f2f7ff;font-family:Tahoma,sans-serif;text-align:center}
+section{background:#163354;border-radius:10px;padding:12px;margin:10px 0}
+button,input{font:inherit;padding:10px;margin:3px;border:0;border-radius:8px}
+button{background:#8ed63f;color:#0d2038;font-weight:700}
+#mult{font-size:3rem;direction:ltr}
+#cells{display:grid;grid-template-columns:repeat(5,1fr)}
+#cells button{background:#a5522a;height:54px}
+</style></head><body>
+<h2>ملاهي النقاط</h2><p>فلوس وهمية فقط. مفيش إيداع ولا سحب. للكبار +18.</p>
+<p id="msg"></p>
+<section id="auth">
+  <input id="name" placeholder="الاسم"><input id="pass" type="password" placeholder="كلمة السر (8 على الأقل)">
+  <div><button id="login">دخول</button><button id="register">حساب جديد</button></div>
+</section>
+<div id="game" hidden>
+  <h3 id="bal"></h3>
+  <label>الرهان: <input id="bet" type="number" min="10" value="10"></label>
+  <section><b>✈️ الطيارة</b><div id="mult">1.00x</div><button id="fly">طيّر</button></section>
+  <section><b>🍎 التفاحة</b><p id="row"></p><div id="cells"></div><button id="start">ابدأ</button><button id="cash">اسحب</button></section>
+  <section><b>🎲 النرد</b><p id="dice"></p><button data-p="low">أقل من 7 (2.04x)</button><button data-p="seven">7 (5.1x)</button><button data-p="high">أكتر من 7 (2.04x)</button></section>
+  <section><b>🏆 المتصدرين</b><div id="board"></div><button id="more">حدّث</button></section>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let token='',flying=false,busy=false;
+const say=t=>$('msg').textContent=t;
+async function api(path,body={}){
+  try{
+    const r=await fetch(path,{method:'POST',headers:{'x-token':token},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok){say(d.error);return null}
+    if(d.balance!==undefined)$('bal').textContent='رصيدك: '+d.balance+' ج.م وهمي';
+    return d;
+  }catch(e){say('مفيش اتصال، جرب تاني');return null}
+}
+const bet=()=>Number($('bet').value);
+for(const id of ['login','register'])$(id).onclick=async()=>{
+  const d=await api('/'+id,{name:$('name').value,pass:$('pass').value});
+  if(d){token=d.token;$('auth').hidden=true;$('game').hidden=false;say('');board()}
+};
+async function poll(){
+  if(!flying)return;
+  const d=await api('/plane/status');
+  if(!flying)return;
+  if(!d||d.crashed){
+    flying=false;$('fly').textContent='طيّر';
+    if(d){$('mult').textContent='💥 '+d.multiplier+'x';say('الطيارة انفجرت')}
+    return;
+  }
+  $('mult').textContent=d.multiplier.toFixed(2)+'x';setTimeout(poll,300);
+}
+$('fly').onclick=async()=>{
+  if(busy)return;busy=true;
+  if(flying){
+    flying=false;const d=await api('/plane/cashout');$('fly').textContent='طيّر';
+    if(d)say(d.won?'سحبت عند '+d.multiplier+'x، والانفجار كان عند '+d.crashedAt+'x':'اتأخرت، انفجرت عند '+d.crashedAt+'x');
+  }else if(await api('/plane/start',{bet:bet()})){flying=true;$('fly').textContent='اسحب';say('تم وضع الرهان بنجاح');poll()}
+  busy=false;
+};
+for(let i=0;i<5;i++){
+  const b=document.createElement('button');
+  b.onclick=async()=>{
+    const d=await api('/apple/pick',{cell:i});if(!d)return;
+    b.textContent=d.lost?'❌':'🍎';
+    if(d.over)say(d.lost?'تفاحة متاكلة! مكانها: '+(i+1):'كسبت آخر صف');
+    else $('row').textContent='صف '+(d.row+1)+'، تسحب '+d.multiplier+'x';
+    setTimeout(()=>b.textContent='',700);
+  };
+  $('cells').append(b);
+}
+$('start').onclick=async()=>{const d=await api('/apple/start',{bet:bet()});if(d){$('row').textContent='صف '+(d.row+1);say('اختار خشبة')}};
+$('cash').onclick=async()=>{if(await api('/apple/cashout')){say('سحبت');$('row').textContent=''}};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>{
+  const d=await api('/dice',{pick:b.dataset.p,bet:bet()});
+  if(d){$('dice').textContent=d.dice.join(' + ');say(d.won?'كسبت':'خسرت')}
+});
+async function board(){
+  const d=await api('/leaderboard');if(!d)return;
+  $('board').replaceChildren(...d.top.map((x,i)=>{const p=document.createElement('p');p.textContent=(i+1)+'. '+x.name+': '+x.balance;return p}));
+}
+$('more').onclick=board;
+</script></body></html>
